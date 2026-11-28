@@ -72,7 +72,7 @@ case comes up, the least recently used skill (`order-lookup`) is dropped.
 ```bash
 uv sync --dev
 uv run python examples/support_desk/demo.py        # offline, scripted model
-uv run pytest                                      # 58 tests
+uv run pytest                                      # 64 tests
 ```
 
 To chat with it using a real model:
@@ -80,6 +80,29 @@ To chat with it using a real model:
 ```bash
 uv sync --extra anthropic && export ANTHROPIC_API_KEY=...   # or --extra openai
 uv run python examples/support_desk/live_agent.py
+```
+
+## Benchmarks: Monolithic vs. Progressive Skills
+
+We evaluated a monolithic LangGraph ReAct agent (`StateGraph` + `ToolNode`, all instructions and tools bound upfront) against `create_skill_agent` (`bounded`, `max_active=2`) on 7 deterministic support-desk cases using a local 4B model (**`qwen3.5-4b-mlx`** via LM Studio), traced in Langfuse:
+
+| Scale | Metric | Monolithic (Baseline) | Progressive Skills | Winner |
+|---|---|---:|---:|---|
+| **4 skills (5 tools)** | State / Tool Correct | 86% (6/7) | **100% (7/7)** | **Skills** |
+| | Avg Tokens / Case | **4,837** | 5,731 (+18%) | **Monolithic** |
+| | Avg Latency / Case | **14.73s** | 19.23s (+31%) | **Monolithic** |
+| **15 skills (16 tools)** | State / Tool Correct | 86% (6/7) | **100% (7/7)** | **Skills** |
+| | Avg Tokens / Case | 12,650 | **7,364 (-42%)** | **Skills** |
+| | Avg Latency / Case | 22.88s | **19.91s (-13%)** | **Skills** |
+
+Both architectures scored **86% overall pass** and **100% guardrail compliance** across all 7 cases. At 4 skills, extra `activate_skill` round-trips make Monolithic cheaper and faster; at 15 skills, Progressive Skills flips to **-42% fewer tokens** and **-13% lower latency** while preventing tool confusion (Monolithic called `track_shipment` on a `processing` order and skipped `search_help_articles` on an FAQ).
+
+See [`evals/BENCHMARK_RESULTS.md`](evals/BENCHMARK_RESULTS.md) for the full per-case breakdown, or reproduce it locally:
+
+```bash
+cp .env.example .env   # optional: add Langfuse / provider keys
+uv run --extra evals --extra openai python -m evals.runner \
+  --mode both --scale 15 --provider lmstudio --model qwen3.5-4b-mlx --sync-dataset
 ```
 
 ## How it works
@@ -197,10 +220,19 @@ src/skill_runtime/          # the library
 └── testing.py              # ScriptedChatModel for tests and offline demos
 
 examples/support_desk/      # an app built on the library
-├── skills/                 # 4 use cases as markdown
-├── tools.py                # tools with guardrails, in-memory data
+├── skills/                 # 4 core use cases as markdown
+├── extra_skills/           # 11 additional skills for the 15-skill benchmark
+├── tools.py                # core tools with guardrails, in-memory data
+├── extra_tools.py          # 11 additional tools for the 15-skill benchmark
+├── baseline.py             # monolithic ReAct baseline (StateGraph + ToolNode)
 ├── demo.py                 # offline walkthrough + context comparison
 └── live_agent.py           # chat with a real model
+
+evals/                      # deterministic eval suite & experiment runner
+├── cases.py                # 7 support-desk scenarios (single & multi-turn)
+├── scoring.py              # state, guardrail, rule, and token/latency scorers
+├── runner.py               # runs baseline vs. skills (local or Langfuse)
+└── BENCHMARK_RESULTS.md    # 4-skill vs. 15-skill results on qwen3.5-4b-mlx
 ```
 
 ## Roadmap
