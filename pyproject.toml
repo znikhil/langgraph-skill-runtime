@@ -3,6 +3,7 @@ name = "langgraph-skill-runtime"
 version = "0.2.0"
 description = "Progressive-disclosure skills for LangGraph agents: load instructions and tools only when they are needed."
 readme = "README.md"
+license = { file = "LICENSE" }
 requires-python = ">=3.11"
 keywords = ["langgraph", "langchain", "agents", "llm", "skills"]
 classifiers = [
